@@ -6,7 +6,11 @@ Works for any lidar profile and mount: the cloud is moved into base_footprint wi
 TF (so the mount height and pitch come from the URDF, not from constants here).
 
   1. Keep points between `ground_z_m` and `max_z_m` above the ground, within
-     `max_range_m`, and outside the car's own `body_box`.
+     `max_range_m`, and outside the car's own `body_box`.  "Above the ground" is
+     z in base_footprint, or with `ground_plane_fit` the height above a plane fitted
+     to the low points of each scan, so that body pitch and roll on the suspension
+     (a few tenths of a degree lift the ground 5 cm at 10 m) do not turn ground
+     returns into cones.
   2. Cluster on an occupancy grid of `cluster_cell_m` cells (8-connected).
   3. Keep clusters whose footprint fits a cone (<= `max_cluster_size_m`) and whose
      top is cone-high; a top above `big_cone_min_height_m` marks a big orange cone.
@@ -101,6 +105,7 @@ class LidarConeDetector3D(Node):
         p('min_points', 2)
         p('centroid_offset_m', 0.05)
         p('covariance', 0.04)
+        p('ground_plane_fit', False)     # fit the ground plane per scan (see step 1)
 
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self._base = g('base_frame')
@@ -114,6 +119,7 @@ class LidarConeDetector3D(Node):
         self._min_pts = int(g('min_points'))
         self._offset = float(g('centroid_offset_m'))
         self._cov = float(g('covariance'))
+        self._ground_fit = bool(g('ground_plane_fit'))
 
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
@@ -149,6 +155,11 @@ class LidarConeDetector3D(Node):
         r = np.hypot(x - t[0], y - t[1])
         bx0, bx1, by, bz = self._box
         in_body = (x > bx0) & (x < bx1) & (np.abs(y) < by) & (z < bz)
+        if self._ground_fit:
+            plane = self._fit_ground(x, y, z, r, in_body)
+            if plane is not None:
+                z = z - (plane[0] * x + plane[1] * y + plane[2])
+                pts[:, 2] = z
         keep = (z > self._zmin) & (z < self._zmax) & (r < self._rmax) & (r > self._rmin) & ~in_body
         pts = pts[keep]
 
@@ -186,6 +197,28 @@ class LidarConeDetector3D(Node):
 
         self._cone_pub.publish(out)
         self._marker_pub.publish(markers)
+
+    def _fit_ground(self, x, y, z, r, in_body):
+        """Least-squares plane z = a x + b y + c through the ground returns of one scan.
+        Cones and other objects are few and stand out of the plane, so two rounds of
+        rejecting points more than 5 cm off the plane remove them.  Returns (a, b, c),
+        or None when there are too few points or the plane is implausible (more than
+        about 6 deg of slope or 0.3 m of height), and the caller keeps z."""
+        m = (r > 2.0) & (r < self._rmax) & (np.abs(z) < 0.3) & ~in_body
+        if m.sum() < 50:
+            return None
+        xs, ys, zs = x[m], y[m], z[m]
+        keep = np.abs(zs - np.median(zs)) < 0.1
+        coef = None
+        for _ in range(3):
+            if keep.sum() < 30:
+                return None
+            A = np.column_stack([xs[keep], ys[keep], np.ones(int(keep.sum()))])
+            coef = np.linalg.lstsq(A, zs[keep], rcond=None)[0]
+            keep = np.abs(zs - (coef[0] * xs + coef[1] * ys + coef[2])) < 0.05
+        if coef is None or abs(coef[0]) > 0.1 or abs(coef[1]) > 0.1 or abs(coef[2]) > 0.3:
+            return None
+        return coef
 
     def _marker(self, i, msg, x, y, top, big):
         m = Marker()

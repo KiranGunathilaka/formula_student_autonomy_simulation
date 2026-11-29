@@ -148,3 +148,18 @@ def test_laps_pool_the_map_laps(tmp_path):
     assert out['ahead_p50']['max'] - out['ahead_p50']['min'] > 6.0
     assert out['map_pooled']['ahead_m']['n'] > 300 and out['map_trace']['run'] == 'lidar_s2'
     assert '_samples' not in str(out)
+
+
+def test_lap_time_on_the_timing_line():
+    # Big orange cones at x = 5.7-6.3 on both edges: the line is x = 6, |y| <= 2.05.
+    cones = np.array([[5.7, 2.05, 4], [6.3, 2.05, 4], [5.7, -2.05, 4], [6.3, -2.05, 4], [10, 1.75, 1]])
+    line = loc.timing_line(cones)
+    # Out along y = 0, back on y = 30 (outside the line: ignored), out along y = 0 again.
+    path = np.vstack([np.stack([np.linspace(0, 20, 100), np.zeros(100)], 1),
+                      np.stack([np.linspace(20, -5, 50), np.full(50, 30.0)], 1),
+                      np.stack([np.linspace(-5, 20, 100), np.zeros(100)], 1)])
+    t = np.arange(len(path)) * 0.1
+    cross = loc.line_crossings(t, path, line)
+    assert len(cross) == 2
+    assert abs(cross[0] - 0.1 * 6 / 20 * 99) < 1e-6
+    assert abs(cross[1] - 0.1 * (150 + 11 / 25 * 99)) < 1e-6

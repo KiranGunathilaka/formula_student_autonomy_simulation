@@ -12,6 +12,11 @@ cones within 15 m that are more than 0.5 m from any real cone (false or badly pl
 Also: of the real cones within 10 m ahead (+-55 deg, the camera's half view), the
 share with a fused cone within 0.5 m.  A message waits until the car's pose at its
 stamp is in TF; one still without it after 1 s is skipped and counted.
+
+Colour: for the camera and fused cones that carry a colour and lie within 0.5 m of a
+real cone, the share whose colour is that cone's, per true colour; and the same for the
+last cone map (/map/cone_map, the map the planner uses), with its share of cones still
+uncoloured.
 """
 
 import argparse
@@ -26,17 +31,24 @@ import rclpy
 import rclpy.time
 import tf2_ros
 from eufs_msgs.msg import ConeArrayWithCovariance
+from falcon_msgs.msg import ConeArray
 
 TOPICS = (('lidar', '/falcon/lidar_cones'), ('camera', '/falcon/camera_cones'),
           ('fused', '/falcon/fused_cones'))
+COLOURS = ('blue', 'yellow', 'orange', 'big_orange', 'unknown')   # falcon_msgs/Cone order: 1..4, 0
 
 
 def cone_xy(msg):
+    return cone_xyc(msg)[:, :2]
+
+
+def cone_xyc(msg):
+    """(N, 3): x, y and the colour index into COLOURS."""
     pts = []
-    for cones in (msg.blue_cones, msg.yellow_cones, msg.orange_cones, msg.big_orange_cones,
-                  msg.unknown_color_cones):
-        pts += [(c.point.x, c.point.y) for c in cones]
-    return np.array(pts, dtype=float).reshape(-1, 2)
+    for k, cones in enumerate((msg.blue_cones, msg.yellow_cones, msg.orange_cones,
+                               msg.big_orange_cones, msg.unknown_color_cones)):
+        pts += [(c.point.x, c.point.y, k) for c in cones]
+    return np.array(pts, dtype=float).reshape(-1, 3)
 
 
 class PerceptionCheck:
@@ -48,7 +60,10 @@ class PerceptionCheck:
         self.err = {k: [] for k, _ in TOPICS}       # (distance to real cone, range from car)
         self.msgs = {k: [0, 0, 0] for k, _ in TOPICS}  # messages, cones, skipped (no TF)
         self.recall = []
+        self.colour = {k: [] for k in ('camera', 'fused')}   # (true colour, perceived colour)
+        self.cone_map = None
         node.create_subscription(ConeArrayWithCovariance, '/ground_truth/track', self._track, 1)
+        node.create_subscription(ConeArray, '/map/cone_map', self._map, 1)
         # Messages wait here until the pose at their stamp is in TF (it trails under load).
         self.pending = collections.deque(maxlen=200)
         for name, topic in TOPICS:
@@ -58,7 +73,15 @@ class PerceptionCheck:
 
     def _track(self, msg):
         if self.track is None:
-            self.track = cone_xy(msg)
+            self.track_c = cone_xyc(msg)
+            self.track = self.track_c[:, :2]
+
+    def _map(self, msg):
+        if msg.header.frame_id in ('map', ''):
+            idx = {1: 0, 2: 1, 3: 2, 4: 3, 0: 4}
+            self.cone_map = np.array([(c.pose.pose.position.x, c.pose.pose.position.y,
+                                       idx.get(int(c.color), 4)) for c in msg.cones],
+                                     dtype=float).reshape(-1, 3)
 
     def drain(self):
         now = self.node.get_clock().now()
@@ -85,13 +108,19 @@ class PerceptionCheck:
         if T is None:
             return
         c, s, tx, ty = self._pose(tf)
-        P = cone_xy(msg)
+        PC = cone_xyc(msg)
+        P = PC[:, :2]
         self.msgs[name][0] += 1
         self.msgs[name][1] += len(P)
         if len(P):
             Q = np.stack([c * P[:, 0] - s * P[:, 1] + tx, s * P[:, 0] + c * P[:, 1] + ty], 1)
-            d = np.hypot(Q[:, None, 0] - T[None, :, 0], Q[:, None, 1] - T[None, :, 1]).min(axis=1)
+            D = np.hypot(Q[:, None, 0] - T[None, :, 0], Q[:, None, 1] - T[None, :, 1])
+            d = D.min(axis=1)
             self.err[name] += list(zip(d, np.hypot(P[:, 0], P[:, 1])))
+            if name in self.colour:
+                j = D.argmin(axis=1)
+                ok = (d < 0.5) & (PC[:, 2] < 4)
+                self.colour[name] += list(zip(self.track_c[j[ok], 2].astype(int), PC[ok, 2].astype(int)))
         if name == 'fused':
             dx, dy = T[:, 0] - tx, T[:, 1] - ty
             bx, by = c * dx + s * dy, -s * dx + c * dy
@@ -124,7 +153,29 @@ class PerceptionCheck:
         if self.recall:
             lines.append(f'fused recall, track cones within 10 m ahead: mean '
                          f'{np.mean(self.recall):.3f} over {len(self.recall)} msgs')
+        for name, pairs in self.colour.items():
+            if pairs:
+                lines.append(f'{name:6s} colour: ' + self._colour_line(np.array(pairs)))
+        if self.cone_map is not None and self.track is not None and len(self.cone_map):
+            M, T = self.cone_map, self.track_c
+            D = np.hypot(M[:, None, 0] - T[None, :, 0], M[:, None, 1] - T[None, :, 1])
+            d, j = D.min(axis=1), D.argmin(axis=1)
+            near = d < 0.5
+            col = near & (M[:, 2] < 4)
+            lines.append(f'cone map: {len(M)} cones, {near.sum()} within 0.5 m of a real cone, '
+                         f'{np.sum(near & (M[:, 2] == 4))} of those uncoloured; colour: ' +
+                         self._colour_line(np.stack([T[j[col], 2], M[col, 2]], 1).astype(int)))
         return '\n'.join(lines)
+
+    @staticmethod
+    def _colour_line(pairs):
+        """Share of right colours, overall and per true colour."""
+        if not len(pairs):
+            return 'none coloured'
+        right = pairs[:, 0] == pairs[:, 1]
+        per = [f'{COLOURS[k]} {100 * np.mean(right[pairs[:, 0] == k]):.1f}% of {np.sum(pairs[:, 0] == k)}'
+               for k in range(4) if np.any(pairs[:, 0] == k)]
+        return f'{100 * np.mean(right):.1f}% right of {len(pairs)} ({", ".join(per)})'
 
 
 def main():

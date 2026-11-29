@@ -29,6 +29,15 @@ localization
                        .npz after `coverage_laps` laps next to the coverage report, and
                        the coverage counter places cones with the true pose.
            ground_truth: the simulator publishes map -> base_footprint (no lidar needed)
+sensors    gnss_mode:=single|rtk adds a simulated ZED-F9P (/gnss/fix, /gnss/vel); rtk moves
+           between fixed, float and single and loses its corrections now and then.
+           slip:=true makes the wheels slip under throttle and braking (spin and lock
+           events too).  imu_tilt:=true pitches and rolls the body in the IMU signal and
+           puts the lot on a 1 % slope (the Gazebo lidar itself stays level).
+scenery    none | static | dynamic: buildings, a grandstand, fences, trucks and trees 40-200 m
+           beyond the track for the lidar; dynamic adds walking people, cars on a loop and
+           trailers that move every 60 s (falcon_sim_sensors/scenery.py)
+record     a directory: ros2 bag record of the estimator inputs and the truth
 coverage   true: run the cone coverage metric; report after `coverage_laps` laps in
            coverage_output_dir (default ~/falcon_runs).  coverage_source:=raycast (default)
            casts the lidar profile's rays itself from the true pose (exact; the Gazebo
@@ -46,8 +55,9 @@ import os
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, LogInfo,
-                            OpaqueFunction, SetEnvironmentVariable, Shutdown, TimerAction)
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
+                            LogInfo, OpaqueFunction, SetEnvironmentVariable, Shutdown,
+                            TimerAction)
 from launch.launch_description_sources import (AnyLaunchDescriptionSource,
                                                PythonLaunchDescriptionSource)
 from launch.substitutions import LaunchConfiguration
@@ -60,7 +70,14 @@ ARGS = [
     ('mode', 'autonomy', 'autonomy | teleop | both | none'),
     ('cones', 'sim', 'sim (/cones from the simulator) | perception (YOLO + lidar fusion)'),
     ('laps', '0', 'laps for the planner to drive, 0 = unlimited'),
-    ('target_speed', '3.0', 'pure pursuit top speed (m/s)'),
+    ('controller', 'pure_pursuit', 'pure_pursuit | mpc (falcon_planning/mpc.py)'),
+    ('target_speed', '3.0', 'controller top speed (m/s)'),
+    ('max_lateral_accel', '3.0', 'controller corner limit (m/s^2; 0 = none)'),
+    ('max_accel', '5.2', 'acceleration limit (m/s^2): the speed command and the vehicle model'),
+    ('max_decel', '5.2', 'braking limit (m/s^2): planned braking and the vehicle model'),
+    ('sim_cones_range', '20', 'range of the simulated /cones (m), uncoloured beyond sim_colour_range'),
+    ('sim_colour_range', '15', 'the simulated /cones keep their colour up to here (m); the planner '
+     'uses coloured cones only, so this is how far ahead it plans'),
     ('use_lidar', 'true', 'spawn the lidar'),
     ('use_camera', 'true', 'spawn the RGB-D camera (needed for cones:=perception)'),
     ('lidar_sensor_type', 'gpu_ray', 'gpu_ray (rendered, fast) | ray (CPU physics, slow)'),
@@ -68,9 +85,20 @@ ARGS = [
     ('lidar_rate_hz', '', 'override lidar frame rate'),
     ('sim_cones_fov_deg', '180', 'view of the simulated /cones (independent of the lidar)'),
     ('ground', 'true', 'visible ground: lidar ground returns (rings), cameras see asphalt'),
-    ('localization', 'slam', 'slam (odometry EKF + lidar cone EKF-SLAM) | ground_truth (the simulator\'s pose)'),
+    ('localization', 'slam', 'slam (odometry EKF + lidar cone EKF-SLAM) | eskf (error-state EKF + lidar odometry + cone EKF-SLAM) | ground_truth (the simulator\'s pose)'),
+    ('lio', 'true', 'localization:=eskf: run the lidar odometry and feed it to the ESKF'),
+    ('lio_fuse', 'true', 'localization:=eskf with lio:=true: feed the lidar odometry to the ESKF (false = run it for recording only)'),
+    ('lio_mode', 'split', 'split (use only the directions the scan measures, chi-square tested) | fixed (fixed noise, every direction)'),
+    ('gnss_position', 'false', 'localization:=eskf: also fuse GNSS positions (global layer; odometry fuses GNSS velocity only)'),
     ('wheel_radius_error', '0.01', 'simulated tyre: true rolling radius vs the one the odometry assumes (0.01 = 1 % larger)'),
     ('sensor_seed', '1', 'noise seed of the simulated CAN and IMU (repeat a run with another seed)'),
+    ('gnss_mode', 'off', 'simulated ZED-F9P: off | single | rtk (network RTK: fix changes and correction drops)'),
+    ('slip', 'false', 'simulated wheel slip under throttle and braking, with spin and lock events'),
+    ('imu_tilt', 'false', 'body pitch and roll and a 1 % ground slope in the simulated IMU (the Gazebo lidar stays level)'),
+    ('scenery', 'none', 'objects beyond the track for the lidar: none | static | dynamic (people, cars, moved trailers)'),
+    ('scenery_seed', '3', 'layout seed of the scenery'),
+    ('record', '', 'ros2 bag record the estimator inputs and the truth into this directory (empty = no bag)'),
+    ('detector_max_range', '', 'localization:=slam|eskf: range of the SLAM\'s cone detector (m); empty = the lidar\'s datasheet range'),
     ('detector_min_points', '2', 'localization:=slam: fewest lidar points a cluster needs to count '
      'as a cone (it must also stand at least 8 cm tall)'),
     ('coverage', 'false', 'run the cone coverage metric'),
@@ -83,7 +111,12 @@ ARGS = [
     ('coverage_output_dir', '', 'default $FALCON_RUNS_DIR or ~/falcon_runs'),
     ('coverage_run_name', '', 'default <vehicle>_<lidar>_<time>'),
     ('gazebo_gui', 'true', 'Gazebo window'),
+    ('go_hold', '0', 'sim-time s the car stands still before it may drive, as a real car waits in '
+     'AS Ready; the estimators learn the IMU biases meanwhile'),
+    ('gazebo_camera', 'default', 'default (the world\'s camera) | iso (the window follows the car '
+     'from above and behind, a top isometric view)'),
     ('rviz', 'true', 'RViz with the Falcon layout'),
+    ('rviz_view', 'default', 'default (follows behind the car) | iso (top isometric view that follows the car)'),
     ('foxglove', 'false', 'foxglove_bridge (with cones:=perception)'),
     ('x', '', 'start pose override (default: car_start in the track CSV)'),
     ('y', '', ''),
@@ -158,6 +191,71 @@ def _resolve_track(track):
     return name, world, os.path.join(root, 'models'), path
 
 
+STATE_PLUGIN = ("    <plugin name='gazebo_ros_state' filename='libgazebo_ros_state.so'>\n"
+                "      <ros><namespace>/gazebo</namespace></ros>\n"
+                "      <update_rate>1.0</update_rate>\n    </plugin>\n")
+
+# Topics in a recorded run: what the estimator reads, the truth, and the stack's outputs.
+RECORD_TOPICS = ['/imu/data', '/ros_can/wheel_speeds', '/gnss/fix', '/gnss/vel',
+                 '/lidar/points_ds', '/falcon/lidar_cones', '/ground_truth/state',
+                 '/ground_truth/attitude', '/ground_truth/wheel_slip', '/ground_truth/gnss_fix',
+                 '/ground_truth/track', '/localization/odom', '/localization/pose',
+                 '/localization/status', '/localization/lidar_odometry',
+                 '/localization/estimator_status', '/tf', '/tf_static']
+
+
+def _add_scenery(world, track_csv, mode, seed):
+    """A copy of `world` with scenery.py's objects (and the state plugin that moves them).
+
+    Returns (world path, movers JSON path or None)."""
+    from falcon_sim_sensors import scenery
+    try:
+        with open(track_csv) as f:
+            cones = [(float(r['x']), float(r['y'])) for r in csv.DictReader(f)
+                     if r.get('tag') in CONE_MODELS]
+    except OSError as e:
+        raise RuntimeError(f'scenery:={mode} needs the track CSV for the cone positions: {e}')
+    sdf, movers = scenery.build(cones, mode, seed=seed)
+    with open(world) as f:
+        text = f.read()
+    extra = sdf + (STATE_PLUGIN if movers else '')
+    i = text.rfind('</world>')
+    root = os.path.join('/tmp', f'falcon_scenery_{os.getpid()}')
+    os.makedirs(root, exist_ok=True)
+    out = os.path.join(root, os.path.basename(world))
+    with open(out, 'w') as f:
+        f.write(text[:i] + extra + text[i:])
+    movers_file = None
+    if movers:
+        movers_file = os.path.join(root, 'movers.json')
+        with open(movers_file, 'w') as f:
+            json.dump(movers, f)
+    return out, movers_file
+
+
+ISO_CAMERA = ("    <gui fullscreen='0'>\n      <camera name='user_camera'>\n"
+              "        <view_controller>orbit</view_controller>\n"
+              "        <projection_type>perspective</projection_type>\n"
+              "        <track_visual>\n          <name>eufs</name>\n"
+              "          <static>true</static>\n          <use_model_frame>true</use_model_frame>\n"
+              "          <xyz>-13 -13 4.5</xyz>\n          <inherit_yaw>false</inherit_yaw>\n"
+              "        </track_visual>\n      </camera>\n    </gui>\n")
+
+
+def _iso_camera(world):
+    """A copy of `world` whose Gazebo window follows the car from a fixed offset above
+    and behind it, kept in world directions (inherit_yaw off): a top isometric view."""
+    import re
+    with open(world) as f:
+        text = f.read()
+    text = re.sub(r"\s*<gui[^>]*>.*?</gui>\n", '\n', text, count=1, flags=re.S)
+    i = text.find('>', text.find('<world')) + 1
+    out = os.path.join('/tmp', f'falcon_iso_{os.getpid()}_{os.path.basename(world)}')
+    with open(out, 'w') as f:
+        f.write(text[:i] + '\n' + ISO_CAMERA + text[i:])
+    return out
+
+
 def _start_pose(path):
     try:
         with open(path) as f:
@@ -178,9 +276,10 @@ def _setup(context):
         raise RuntimeError(f'mode:={mode}: use autonomy, teleop, both or none')
     if cones not in ('sim', 'perception'):
         raise RuntimeError(f'cones:={cones}: use sim or perception')
-    if a['localization'] not in ('slam', 'ground_truth'):
-        raise RuntimeError(f"localization:={a['localization']}: use slam or ground_truth")
-    slam = a['localization'] == 'slam'
+    if a['localization'] not in ('slam', 'eskf', 'ground_truth'):
+        raise RuntimeError(f"localization:={a['localization']}: use slam, eskf or ground_truth")
+    eskf = a['localization'] == 'eskf'
+    slam = a['localization'] in ('slam', 'eskf')     # the stack finds its own pose
 
     from falcon_description import config as cfg
     from falcon_description.urdf_builder import build, lidar_topics
@@ -201,7 +300,10 @@ def _setup(context):
     urdf = build(vehicle, lidar, simulate_perception=True, lidar_enabled=use_lidar,
                  camera_enabled=use_camera, teleop_camera=teleop,
                  sensor_type=a['lidar_sensor_type'],
-                 sim_cone_fov_deg=float(a['sim_cones_fov_deg']), truth_frame=truth_frame)
+                 sim_cone_fov_deg=float(a['sim_cones_fov_deg']),
+                 sim_cone_range=float(a['sim_cones_range']),
+                 sim_colour_range=float(a['sim_colour_range']), truth_frame=truth_frame,
+                 accel_limits=(float(a['max_accel']), float(a['max_decel'])))
     urdf_path = os.path.join('/tmp', f'falcon_{os.getpid()}.urdf')
     with open(urdf_path, 'w') as f:
         f.write(urdf)
@@ -212,6 +314,15 @@ def _setup(context):
     x0 = float(a['x']) if a['x'] else x0
     y0 = float(a['y']) if a['y'] else y0
     yaw0 = float(a['yaw']) if a['yaw'] else yaw0
+    if a['gnss_mode'] not in ('off', 'single', 'rtk'):
+        raise RuntimeError(f"gnss_mode:={a['gnss_mode']}: use off, single or rtk")
+    if a['scenery'] not in ('none', 'static', 'dynamic'):
+        raise RuntimeError(f"scenery:={a['scenery']}: use none, static or dynamic")
+    movers_file = None
+    if a['scenery'] != 'none':
+        world, movers_file = _add_scenery(world, track_csv, a['scenery'], int(a['scenery_seed']))
+    if a['gazebo_camera'] == 'iso':
+        world = _iso_camera(world)
 
     tracks = get_package_share_directory('eufs_tracks')
     plugin_lib = os.path.join(get_package_prefix('eufs_plugins'), 'lib')
@@ -267,9 +378,19 @@ def _setup(context):
         # EUFS ignores /cmd until a mission is set; this sets manual drive and exits.
         TimerAction(period=3.0, actions=[
             Node(package='falcon_bringup', executable='enable_manual_drive',
-                 name='enable_manual_drive', output='screen')]),
+                 name='enable_manual_drive', output='screen',
+                 parameters=[{'hold_s': float(a['go_hold']), **sim_time}])]),
         Node(package='falcon_teleop', executable='cmd_mux', name='cmd_mux', output='screen'),
     ]
+    if movers_file:
+        actions.append(TimerAction(period=5.0, actions=[Node(
+            package='falcon_sim_sensors', executable='scenery_mover', name='scenery_mover',
+            output='screen', parameters=[{'movers_file': movers_file, **sim_time}])]))
+    if a['record']:
+        bag = os.path.expanduser(a['record'])
+        actions.append(TimerAction(period=1.0, actions=[ExecuteProcess(
+            cmd=['ros2', 'bag', 'record', '-o', bag, '--include-hidden-topics']
+            + RECORD_TOPICS, output='screen')]))
 
     if on('ground'):
         # Visual only: EUFS's ground_plane is collision only, which gpu_ray and the
@@ -310,13 +431,18 @@ def _setup(context):
                  parameters=[os.path.join(planning, 'config', 'path_planner.yaml'),
                              {'cones_topic': cones_topic, 'total_laps': int(a['laps']),
                               **sim_time}]),
-            Node(package='falcon_planning', executable='pure_pursuit_node',
-                 name='pure_pursuit_node', output='screen',
-                 parameters=[os.path.join(planning, 'config', 'pure_pursuit.yaml'),
+            Node(package='falcon_planning',
+                 executable='mpc_node' if a['controller'] == 'mpc' else 'pure_pursuit_node',
+                 name='mpc_node' if a['controller'] == 'mpc' else 'pure_pursuit_node', output='screen',
+                 parameters=[os.path.join(planning, 'config',
+                                          'mpc.yaml' if a['controller'] == 'mpc' else 'pure_pursuit.yaml'),
                              {'cmd_topic': '/falcon/cmd_auto',
                               'wheelbase': float(vehicle['wheelbase_m']),
                               'max_steering_angle': float(vehicle['max_steering_rad']),
-                              'target_speed': float(a['target_speed']), **sim_time}]),
+                              'target_speed': float(a['target_speed']),
+                              'max_lateral_accel': float(a['max_lateral_accel']),
+                              'max_accel': float(a['max_accel']),
+                              'max_decel': float(a['max_decel']), **sim_time}]),
         ]
 
     # numpy's OpenBLAS starts a thread per core in every process; several numpy nodes
@@ -330,15 +456,42 @@ def _setup(context):
             Node(package='falcon_sim_sensors', executable='vehicle_sensors_sim',
                  name='vehicle_sensors_sim', output='screen', additional_env=blas1,
                  parameters=[{**wheel, 'rolling_radius_error': float(a['wheel_radius_error']),
-                              'seed': int(a['sensor_seed'])}]),
+                              'seed': int(a['sensor_seed']),
+                              'spawn_pose': [x0, y0, yaw0], 'gnss_mode': a['gnss_mode'],
+                              'gnss_lever_arm': [float(s['gps'][k]) for k in 'xyz'],
+                              'slip_model': on('slip'), 'imu_tilt': on('imu_tilt')}]),
+            Node(package='falcon_localization', executable='eskf', name='eskf',
+                 output='screen', additional_env=blas1,
+                 parameters=[{**wheel, 'imu_in_base': [float(s['imu'][k]) for k in 'xyz'],
+                              'gnss_lever_base': [float(s['gps'][k]) for k in 'xyz'],
+                              'use_gnss_velocity': a['gnss_mode'] != 'off',
+                              'use_gnss_position': on('gnss_position') and a['gnss_mode'] != 'off',
+                              'gnss_origin': [52.0786, -1.0169, 150.0],
+                              'use_lidar': on('lio') and on('lio_fuse'), 'lidar_mode': a['lio_mode'],
+                              # The Gazebo lidar stays level while imu_tilt tilts the IMU,
+                              # so the lidar may then give forward, sideways and yaw only.
+                              'lidar_dof_mask': ([True, True, False, False, False, True]
+                                                 if on('imu_tilt') else [True] * 6)}])
+            if eskf else
             Node(package='falcon_localization', executable='odometry_ekf', name='odometry_ekf',
                  output='screen', additional_env=blas1, parameters=[wheel]),
             Node(package='falcon_localization', executable='cone_slam', name='cone_slam',
                  output='screen',
                  additional_env={'OPENBLAS_NUM_THREADS': '4', 'OMP_NUM_THREADS': '4'},
-                 parameters=[{'initial_pose': [x0, y0, yaw0],
+                 # The EUFS truth (/ground_truth/state, map -> base_footprint_gt and
+                 # /ground_truth/track) puts the map frame at the car's spawn pose, so
+                 # the SLAM starts at the origin of that frame, not at car_start.
+                 parameters=[{'initial_pose': [0.0, 0.0, 0.0],
                               'sensor_xy': [float(lm['x']), float(lm['y'])], **sim_time}]),
         ]
+        if eskf and on('lio'):
+            actions.append(Node(
+                package='falcon_localization', executable='lidar_odometry', name='lidar_odometry',
+                output='screen', additional_env={'OPENBLAS_NUM_THREADS': '2', 'OMP_NUM_THREADS': '4'},
+                parameters=[{'lidar_mount': [float(lm[k]) for k in ('x', 'y', 'z', 'roll_deg',
+                                                                    'pitch_deg', 'yaw_deg')],
+                             'body_box': [float(v) for v in body_box],
+                             'max_range': float(lidar['range']['max_m']), **sim_time}]))
         if cones != 'perception':
             # The SLAM's own lidar cone detector (cones:=perception already runs one).
             # Range: the lidar's datasheet range, so no lidar is cut short.
@@ -346,7 +499,7 @@ def _setup(context):
                 package='falcon_cone_perception', executable='lidar_cone_detector_3d.py',
                 name='lidar_cone_detector', output='screen', additional_env=blas1,
                 parameters=[{'body_box': body_box,
-                             'max_range_m': float(lidar['range']['max_m']),
+                             'max_range_m': float(a['detector_max_range'] or lidar['range']['max_m']),
                              'min_points': int(a['detector_min_points']), **sim_time}]))
 
     if teleop:
@@ -373,11 +526,21 @@ def _setup(context):
                       'range_max_m': float(lidar['range']['max_m'])},
             'lidar_mount': s['lidar'],
             'track': track_name, 'mode': mode, 'cones': cones,
-            'target_speed': float(a['target_speed']),
+            'controller': a['controller'], 'target_speed': float(a['target_speed']),
+            'max_lateral_accel': float(a['max_lateral_accel']),
+            'max_accel': float(a['max_accel']), 'max_decel': float(a['max_decel']),
+            'sim_cones_range': float(a['sim_cones_range']),
+            'sim_colour_range': float(a['sim_colour_range']),
             'localization': a['localization'],
             'wheel_radius_error': float(a['wheel_radius_error']) if slam else None,
             'sensor_seed': int(a['sensor_seed']) if slam else None,
             'detector_min_points': int(a['detector_min_points']) if slam else None,
+            'detector_max_range': float(a['detector_max_range'] or lidar['range']['max_m']) if slam else None,
+            'gnss_mode': a['gnss_mode'], 'slip': on('slip'), 'imu_tilt': on('imu_tilt'),
+            'scenery': a['scenery'], 'scenery_seed': int(a['scenery_seed']),
+            'spawn_pose': [x0, y0, yaw0],
+            'lio': on('lio') if eskf else None, 'lio_mode': a['lio_mode'] if eskf else None,
+            'gnss_position': on('gnss_position') if eskf else None,
         }
         if not run_name:
             import datetime
@@ -449,7 +612,7 @@ def _setup(context):
         actions.append(Node(
             package='rviz2', executable='rviz2', name='rviz', output='log',
             arguments=['-d', os.path.join(get_package_share_directory('falcon_bringup'),
-                                          'config', 'falcon.rviz')],
+                                          'config', 'falcon_iso.rviz' if a['rviz_view'] == 'iso' else 'falcon.rviz')],
             parameters=[sim_time]))
     if on('foxglove') and cones != 'perception':
         actions.append(IncludeLaunchDescription(AnyLaunchDescriptionSource(os.path.join(
