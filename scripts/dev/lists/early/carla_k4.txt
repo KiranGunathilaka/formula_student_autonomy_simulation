@@ -1,0 +1,1 @@
+k4_carla_gnss_ekf6 1800 track:=lidar_test_track scenery:=static localization:=slam gnss_mode:=single

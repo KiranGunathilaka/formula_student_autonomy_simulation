@@ -10,3 +10,13 @@ __pycache__/
 falcon_ws/src/foxglove-sdk/
 # Coverage reports and lidar sweeps
 runs/
+# The official ADS-DV CAD is IMechE copyright and must not be published, nor any mesh
+# made from it (sim/carla_vehicle/README.md).  Vehicle builds go to ~/falcon_dev/vehicle.
+*.step
+*.stp
+*.f3d
+*.fbx
+sim/carla_vehicle/build/
+.pytest_cache/
+# Log of the YouTube MCP server when Claude Code starts in this folder
+youtube_uploader_mcp.log

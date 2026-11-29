@@ -1,0 +1,10 @@
+# The main Gazebo runs (lidar_test_track, one lap each).
+# <run name> <timeout s> [sim.launch.py args]
+f1_none 600 track:=lidar_test_track localization:=eskf lio:=true scenery:=none detector_max_range:=40
+f2_static 600 track:=lidar_test_track localization:=eskf lio:=true scenery:=static detector_max_range:=40
+f3_dynamic 600 track:=lidar_test_track localization:=eskf lio:=true scenery:=dynamic detector_max_range:=40
+f4_slip_tilt 600 track:=lidar_test_track localization:=eskf lio:=true scenery:=static slip:=true imu_tilt:=true target_speed:=5.0 max_lateral_accel:=4.0 detector_max_range:=40
+f5_gnss_single 600 track:=lidar_test_track localization:=eskf lio:=true scenery:=static gnss_mode:=single detector_max_range:=40
+f6_gnss_rtk 600 track:=lidar_test_track localization:=eskf lio:=true scenery:=static gnss_mode:=rtk detector_max_range:=40
+f7_ekf6_static 600 track:=lidar_test_track localization:=slam scenery:=static detector_max_range:=40
+f8_ekf6_slip_tilt 600 track:=lidar_test_track localization:=slam scenery:=static slip:=true imu_tilt:=true target_speed:=5.0 max_lateral_accel:=4.0 detector_max_range:=40

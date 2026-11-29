@@ -1,0 +1,8 @@
+# The main CARLA runs (FSUK pad world, lidar_test_track, one lap each).
+# Start the server first: scripts/dev/carla_server.sh start Low
+# <run name> <timeout s> [carla.launch.py args]
+m1_carla_static_ekf6 1800 track:=lidar_test_track scenery:=static localization:=slam
+m2_carla_dynamic_ekf6 1800 track:=lidar_test_track scenery:=dynamic localization:=slam
+m3_carla_gnss_ekf6 1800 track:=lidar_test_track scenery:=static localization:=slam gnss_mode:=single
+m4_carla_static_eskf 1800 track:=lidar_test_track scenery:=static localization:=eskf
+m5_carla_dynamic_eskf 1800 track:=lidar_test_track scenery:=dynamic localization:=eskf
