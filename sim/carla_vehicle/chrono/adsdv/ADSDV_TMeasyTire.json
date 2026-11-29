@@ -1,0 +1,24 @@
+{
+  // A 10 in racing slick at the radius of the CARLA wheel mesh (0.256 m).  The
+  // vertical and slip parameters come from Chrono's passenger-car fit for load
+  // index 60 (250 kg per tyre).  "Load Index", not "Maximum Bearing Capacity": with
+  // the latter this Chrono build passes the rim radius as the rim diameter and the
+  // tyre comes out 6 cm too small.
+  "Name":     "ADS-DV TMeasy tyre",
+  "Type":     "Tire",
+  "Template": "TMeasyTire",
+
+  "Design": {
+    "Unloaded Radius [m]": 0.256,
+    "Mass [kg]":           4.0,
+    "Inertia [kg.m2]":     [ 0.08, 0.15, 0.08 ],
+    "Width [m]":           0.18,
+    "Rim Radius [m]":      0.127
+  },
+
+  "Coefficient of Friction":        1.3,
+  "Rolling Resistance Coefficient": 0.015,
+
+  "Vehicle Type": "Passenger",
+  "Load Index":   60
+}

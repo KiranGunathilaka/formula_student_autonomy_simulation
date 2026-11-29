@@ -1,0 +1,22 @@
+{
+  // Rack 7 cm behind the front axle.  The pinion's maximum angle sets the largest
+  // wheel angle (about 21 deg, the ADS-DV limit); tuned by measuring in CARLA.
+  "Name":     "ADS-DV rack and pinion",
+  "Type":     "Steering",
+  "Template": "RackPinion",
+
+  "Steering Link":
+  {
+    "Mass":    1.0,
+    "COM":     0,
+    "Inertia": [0.02, 0.00005, 0.02],
+    "Radius":  0.012,
+    "Length":  0.5
+  },
+
+  "Pinion":
+  {
+    "Radius":              0.05,
+    "Maximum Angle (deg)": 28.6
+  }
+}

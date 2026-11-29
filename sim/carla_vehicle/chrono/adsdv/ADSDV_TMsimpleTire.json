@@ -1,0 +1,22 @@
+{
+  // The tyre of ADSDV_TMeasyTire.json in Chrono's TMsimple model: the same design and
+  // the same passenger-car fit for load index 60, with TMsimple's simpler slip
+  // equations, which stay smooth at a longer Chrono step than TMeasy.
+  "Name":     "ADS-DV TMsimple tyre",
+  "Type":     "Tire",
+  "Template": "TMsimpleTire",
+
+  "Design": {
+    "Unloaded Radius [m]": 0.256,
+    "Mass [kg]":           4.0,
+    "Inertia [kg.m2]":     [ 0.08, 0.15, 0.08 ],
+    "Width [m]":           0.18,
+    "Rim Radius [m]":      0.127
+  },
+
+  "Coefficient of Friction":        1.3,
+  "Rolling Resistance Coefficient": 0.015,
+
+  "Vehicle Type": "Passenger",
+  "Load Index":   60
+}
