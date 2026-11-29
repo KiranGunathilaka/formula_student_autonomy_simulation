@@ -19,6 +19,19 @@ def test_straight_follows_middle():
     assert path[-1, 0] > 20
 
 
+def test_straight_with_widest_cone_spacing_keeps_full_length():
+    # Cones 5 m apart (the rules' maximum) on a 3.5 m track: the diagonal of each cell
+    # is 6.1 m, above max_track_width_m.  At every car position between two cone pairs
+    # the path must still reach the planning length, not stop at the next pair.
+    blue, yellow = _lane(1.75, -1.75, x0=-5.0, x1=60.0, step=5.0)
+    for x in np.arange(0.0, 5.0, 0.25):
+        off = np.array([x, 0.0])
+        path, _, _ = centerline.plan_centerline(blue - off, yellow - off)
+        length = np.hypot(*np.diff(path, axis=0).T).sum()
+        assert length > 20.0, (x, length)
+        assert np.max(np.abs(path[:, 1])) < 0.1
+
+
 def test_ignores_parallel_lane_of_same_colours():
     # Our lane between y=+1.5 (blue) and y=-1.5 (yellow); another lane beside it whose
     # blue row is only 3 m away from ours (a serpentine).  The path must stay in ours.

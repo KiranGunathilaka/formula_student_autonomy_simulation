@@ -13,8 +13,11 @@ Pure pursuit summary (see pursuit.py):
      leaves the circle of radius L.
   3. Steer with delta = atan(2 * wheelbase * y / ld^2), measured from the rear axle
      (`rear_axle_x`, default -wheelbase / 2 because base_footprint is mid-wheelbase).
-  4. Speed: target_speed, lowered so that lateral acceleration on the path ahead
-     stays under max_lateral_accel; clamp steering to max_steering_angle.
+  4. Speed: target_speed, lowered so that the car, braking at max_decel, reaches
+     every point of the path ahead slowly enough to keep lateral acceleration under
+     max_lateral_accel, and the path's end (the edge of what it has seen) at min_speed.
+     The command rises by at most max_accel per second.  Clamp steering to
+     max_steering_angle.
 
 Safety:
   - If no path arrives within `path_timeout_sec` (ROS time, so sim time in
@@ -60,7 +63,8 @@ class PurePursuitNode(Node):
         self.declare_parameter('target_speed', 2.0)         # m/s
         self.declare_parameter('min_speed', 1.0)            # m/s, floor of the curve limit
         self.declare_parameter('max_lateral_accel', 3.0)    # m/s^2, 0 disables
-        self.declare_parameter('speed_preview_m', 8.0)      # path ahead used for the limit
+        self.declare_parameter('max_accel', 5.2)            # m/s^2, speed command rise
+        self.declare_parameter('max_decel', 5.2)            # m/s^2, braking planned for corners
         self.declare_parameter('max_steering_angle', 0.3665)  # rad, ADS-DV AI limit (21 deg)
         self.declare_parameter('control_rate_hz', 20.0)
         self.declare_parameter('path_timeout_sec', 0.5)     # stop if path stale
@@ -79,7 +83,8 @@ class PurePursuitNode(Node):
         self._target_speed = float(self.get_parameter('target_speed').value)
         self._min_speed = float(self.get_parameter('min_speed').value)
         self._max_lat = float(self.get_parameter('max_lateral_accel').value)
-        self._preview = float(self.get_parameter('speed_preview_m').value)
+        self._max_accel = float(self.get_parameter('max_accel').value)
+        self._max_decel = float(self.get_parameter('max_decel').value)
         self._max_steer = float(self.get_parameter('max_steering_angle').value)
         self._path_timeout = float(self.get_parameter('path_timeout_sec').value)
         self._stop_decel = float(self.get_parameter('stop_decel').value)
@@ -106,6 +111,7 @@ class PurePursuitNode(Node):
 
         self.get_logger().info(
             f'Pure pursuit ready | L>={self._lookahead}m | v<={self._target_speed}m/s | '
+            f'lat<={self._max_lat} acc<={self._max_accel} dec<={self._max_decel} m/s^2 | '
             f'wb={self._wheelbase}m | steer<={self._max_steer:.3f}rad | cmd -> {cmd_topic}')
 
     # ------------------------------------------------------------------ #
@@ -147,8 +153,10 @@ class PurePursuitNode(Node):
 
         steering = pursuit.steering_angle(lh, self._wheelbase, self._rear_x)
         steering = max(-self._max_steer, min(self._max_steer, steering))
-        speed = pursuit.speed_for_path(path, self._target_speed, self._min_speed,
-                                       self._max_lat, self._preview, centerline.path_curvature)
+        speed = pursuit.braking_speed(path, self._target_speed, self._min_speed,
+                                      self._max_lat, self._max_decel, centerline.path_curvature)
+        if self._max_accel > 0.0:
+            speed = min(speed, self._last_speed + self._max_accel * self._dt)
         if self._finished:
             if self._stop_speed is None:
                 self._stop_speed = self._last_speed
