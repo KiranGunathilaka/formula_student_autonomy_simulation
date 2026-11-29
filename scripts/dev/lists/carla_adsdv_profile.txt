@@ -1,0 +1,22 @@
+# Does the planner fix and a speed profile from the car's real limits make the lap
+# faster, and does the estimator still matter at that speed?  The ADS-DV on Chrono
+# with the MPC, one lap each, timed on the line between the big orange cones; the car
+# brakes to a stop after the line (laps:=1) and the evaluation waits until it stands.
+# Start the server in game mode first: scripts/dev/carla_server.sh editor Low
+# <run name> <timeout s> [carla.launch.py args]
+#
+# b0: the controller of the speed sweep's fastest clean run (s5): 12 m/s cap, constant
+#     3 m/s^2 acceleration, 6 m/s^2 braking, the planner before the cell-diagonal fix.
+b0_old_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc laps:=1 target_speed:=12.0 max_lateral_accel:=5.0 max_decel:=6.0 cell_diagonals:=false drive_limits:=false
+b0_old_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc laps:=1 target_speed:=12.0 max_lateral_accel:=5.0 max_decel:=6.0 cell_diagonals:=false drive_limits:=false
+# b1: the planner fix alone.
+b1_plan_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc laps:=1 target_speed:=12.0 max_lateral_accel:=5.0 max_decel:=6.0 cell_diagonals:=true drive_limits:=false
+b1_plan_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc laps:=1 target_speed:=12.0 max_lateral_accel:=5.0 max_decel:=6.0 cell_diagonals:=true drive_limits:=false
+# b2: the planner fix and the car's limits: the motor's acceleration curve, 8 m/s^2
+#     braking (80 % of the brakes' 9.8 m/s^2), the 30 m/s motor ceiling as the cap.
+b2_full_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true
+b2_full_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true
+# b3: as b2, and the car only has to be able to slow to its full-lock corner speed
+#     (4.2 m/s) at the end of the seen path, not to 1 m/s (end_speed:=-1).
+b3_end_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true end_speed:=-1
+b3_end_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true end_speed:=-1

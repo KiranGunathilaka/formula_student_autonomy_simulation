@@ -74,6 +74,12 @@ class LocalizationEval(Node):
         p('odom_frame', 'odom')
         p('rate_hz', 20.0)
         p('laps', 1)
+        # start: a lap ends back within start_radius_m of the start point.  line: a lap
+        # ends on the timing line between the big orange cones (the first crossing
+        # starts the clock, as in FS timing); after the last one the recording goes on
+        # until the car stands still or stop_hold_s has passed.
+        p('lap_end', 'start')
+        p('stop_hold_s', 20.0)
         p('start_radius_m', 2.5)
         p('min_lap_distance_m', 30.0)
         p('exit_on_finish', False)
@@ -87,6 +93,14 @@ class LocalizationEval(Node):
         self._start_r = float(g('start_radius_m'))
         self._min_lap = float(g('min_lap_distance_m'))
         self._exit = bool(g('exit_on_finish'))
+        self._lap_end = str(g('lap_end'))
+        self._hold = float(g('stop_hold_s'))
+        self._line = None
+        self._dir = 0
+        self._crossings = []
+        self._end_t = None
+        self._still_since = None
+        self._prev_tp = None
         self._info = json.loads(g('run_info_json') or '{}')
         name = g('run_name') or datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         self._out = os.path.join(os.path.expanduser(g('output_dir')), name)
@@ -184,14 +198,54 @@ class LocalizationEval(Node):
         self._true.append(truth)
         self._est.append(est)
         self._dr.append(dr)
-        self._update_laps(np.array(truth[:2]))
+        self._update_laps(np.array(truth[:2]), t)
 
-    def _update_laps(self, pos):
+    def _update_laps(self, pos, t):
         if self._start is None:
             self._start = pos
         if self._last_pos is not None:
             self._travelled += float(np.hypot(*(pos - self._last_pos)))
         self._last_pos = pos
+        if self._lap_end == 'line':
+            if self._line is None and self._cones is not None:
+                self._line = loc.timing_line(self._cones)
+                if self._line is None:
+                    self.get_logger().warn('No big orange cones for a timing line: laps end at the start')
+                    self._lap_end = 'start'
+            if self._line is not None:
+                self._update_line(pos, t)
+                return
+        self._update_start(pos)
+
+    def _update_line(self, pos, t):
+        prev, self._prev_tp = self._prev_tp, (t, pos)
+        if prev is None:
+            return
+        if self._end_t is not None:
+            # After the last lap: wait for the car to stand still (or the hold time).
+            v = float(np.hypot(*(pos - prev[1]))) / max(t - prev[0], 1e-3)
+            self._still_since = (self._still_since or t) if v < 0.1 else None
+            if (self._still_since is not None and t - self._still_since > 0.5) or t - self._end_t > self._hold:
+                self.get_logger().info(f'Car stopped {t - self._end_t:.1f} s after the timing line')
+                self._finish()
+            return
+        hit = loc.line_crossing(prev[0], prev[1], t, pos, self._line)
+        if hit is None:
+            return
+        self._dir = self._dir or hit[1]
+        if hit[1] != self._dir:
+            return
+        self._crossings.append(hit[0])
+        if len(self._crossings) == 1:
+            self.get_logger().info(f'Timing line crossed at t {hit[0]:.2f} s: lap clock started')
+            return
+        self._laps = len(self._crossings) - 1
+        self.get_logger().info(f'Lap {self._laps}: {hit[0] - self._crossings[-2]:.2f} s on the timing line '
+                               f'({self._travelled:.0f} m driven)')
+        if self._laps >= self._laps_target > 0:
+            self._end_t = t
+
+    def _update_start(self, pos):
         d = float(np.hypot(*(pos - self._start)))
         if d > 2 * self._start_r:
             self._away = True

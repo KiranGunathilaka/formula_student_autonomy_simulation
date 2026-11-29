@@ -1,0 +1,2 @@
+c1_lo_none 600 track:=lidar_test_track localization:=eskf lio:=true lio_fuse:=false scenery:=none detector_max_range:=40
+c2_lo_static 600 track:=lidar_test_track localization:=eskf lio:=true lio_fuse:=false scenery:=static detector_max_range:=40

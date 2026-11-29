@@ -1,0 +1,11 @@
+{
+  "Name":          "ADS-DV brake, Rear",
+  "Type":          "Brake",
+  "Template":      "BrakeShafts",
+
+  // A brake that locks the wheel at standstill (a clutch between the wheel and the
+  // chassis), unlike BrakeSimple, whose torque flips with the sign of the wheel speed
+  // and made a braked wheel read 1-2 rpm at 0.5 ms Chrono steps.
+  "Maximum Torque": 160,
+  "Shaft Inertia":  0.02
+}

@@ -310,6 +310,59 @@ def summarize(t, truth, est, odom, status=None, landmarks=None, cones=None, maps
         out['map'] = map_quality(landmarks, np.asarray(cones)[:, :2], path=truth[:, :2])
     if maps is not None and cones is not None and len(maps[0]) and len(cones):
         out['map_building'] = map_building(t, truth, est, *maps, cones, samples=samples)
+    line = timing_line(cones)
+    if line is not None:
+        cross = line_crossings(t, truth[:, :2], line)
+        out['timing'] = {'line_crossings_s': [round(v, 3) for v in cross],
+                         'lap_times_s': [round(b - a, 3) for a, b in zip(cross, cross[1:])]}
+    return out
+
+
+def timing_line(cones):
+    """The timing line between the big orange cones (cones: (C, 3) x, y, code; code 4 is
+    big orange), as (centre (2,), unit direction across the track (2,), half length m),
+    or None with fewer than two big orange cones.  The big orange cones stand in two
+    groups, one on each edge, so the direction of their largest spread is across."""
+    if cones is None or len(cones) == 0:
+        return None
+    big = np.asarray(cones, float)
+    big = big[big[:, 2] == 4, :2]
+    if len(big) < 2:
+        return None
+    c = big.mean(axis=0)
+    _, _, vt = np.linalg.svd(big - c)
+    d = vt[0] / np.linalg.norm(vt[0])
+    return c, d, float(np.max(np.abs((big - c) @ d)))
+
+
+def line_crossing(t0, p0, t1, p1, line, margin_m=1.0):
+    """(time, direction +1/-1) if the step p0 -> p1 crosses the timing line within its
+    length plus `margin_m`, the time interpolated between t0 and t1; else None."""
+    c, d, half = line
+    n = np.array([-d[1], d[0]])
+    f0, f1 = float((np.asarray(p0) - c) @ n), float((np.asarray(p1) - c) @ n)
+    if not ((f0 < 0.0 <= f1) or (f0 > 0.0 >= f1)):     # a sample on the line counts once
+        return None
+    a = f0 / (f0 - f1)
+    g = float((np.asarray(p0) - c) @ d) * (1 - a) + float((np.asarray(p1) - c) @ d) * a
+    if abs(g) > half + margin_m:
+        return None
+    return float(t0 + a * (t1 - t0)), (1 if f1 > f0 else -1)
+
+
+def line_crossings(t, xy, line, margin_m=1.0):
+    """Times (s) at which the path xy (N, 2) crosses the timing line, interpolated
+    between samples, keeping only crossings in the direction of the first one."""
+    if line is None or len(t) < 2:
+        return []
+    out, sign = [], 0
+    for i in range(len(t) - 1):
+        hit = line_crossing(t[i], xy[i], t[i + 1], xy[i + 1], line, margin_m)
+        if hit is None:
+            continue
+        sign = sign or hit[1]
+        if hit[1] == sign:
+            out.append(hit[0])
     return out
 
 

@@ -1,0 +1,4 @@
+i1_ekf6_none 420 track:=lidar_test_track localization:=slam scenery:=none
+i2_eskf_iw_none 420 track:=lidar_test_track localization:=eskf lio:=false scenery:=none
+i3_eskf_lio_none 420 track:=lidar_test_track localization:=eskf lio:=true scenery:=none
+i4_eskf_lio_static 420 track:=lidar_test_track localization:=eskf lio:=true scenery:=static

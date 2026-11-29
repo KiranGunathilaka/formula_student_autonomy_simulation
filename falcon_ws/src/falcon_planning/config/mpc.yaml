@@ -1,0 +1,46 @@
+mpc_node:
+  ros__parameters:
+    path_topic: "/planning/path"
+    cmd_topic: "/cmd"
+    odom_topic: "/localization/odom"       # forward speed from the estimator
+    prediction_topic: "/planning/mpc_prediction"
+    base_frame: "base_footprint"
+
+    # The car's limits.  Sources: FS-AI ADS-DV Specifications & Dimensions (section 2:
+    # 55.7 N m motor, 4000 rpm, 3.5:1 belt, 5 kW), Software Interface Specification v4.0
+    # (axle torque 0-195 N m, steering +-21 deg), Operational Safety (300 kg), and the
+    # organisers' 2026 HiL vehicle file (brakes 50 bar x 4/4/3.5/3.5 N m/bar = 750 N m,
+    # Cd A 0.229 m^2).
+    target_speed: 30.0           # m/s: 4000 rpm / 3.5 at 0.254 m; 5 kW meets drag at the same speed
+    min_speed: 1.0               # m/s, slowest the corner limit goes
+    max_lateral_accel: 4.0       # m/s^2 on the path ahead
+    max_lateral_accel_tight: 4.5 # m/s^2 at most in corners near the steering limit (60 % of full lock)
+    max_accel: 3.0               # m/s^2: the speed command rises at most this fast; above the
+                                 # car's 2.4 m/s^2, so the command leads and the throttle stays full
+    max_decel: 8.0               # m/s^2: braking planned for corners and the end of the seen path;
+                                 # 80 % of the 9.8 m/s^2 that 750 N m gives at 300 kg
+    stop_decel: 4.0              # m/s^2 once the planner's laps are done
+    # Forward acceleration planned from the drive (mpc.accel_limit): 2.4 m/s^2 up to
+    # 6.5 m/s, then 5 kW less rolling resistance and drag (1.5 m/s^2 at 10 m/s).
+    # vehicle_mass: 0 plans a constant max_accel instead.
+    vehicle_mass: 300.0          # kg
+    wheel_radius: 0.254          # m, loaded Toyo R888R 225/45 R13
+    axle_torque_max: 195.0       # N m
+    power_max: 5000.0            # W
+    rolling_coeff: 0.015
+    drag_area: 0.229             # m^2
+
+    horizon: 25                  # steps
+    step_sec: 0.06               # s per step: 1.5 s ahead
+    delay_sec: 0.1               # s of actuator delay predicted over
+    speed_lead_sec: 0.4          # s: send the speed allowed this far ahead (the speed loop lags)
+    q_lateral: 10.0              # weight of the lateral error (1/m^2)
+    q_heading: 3.0               # weight of the heading error (1/rad^2)
+    r_rate: 100.0                # weight of a steering change per step (1/rad^2)
+    r_feedforward: 0.5           # weight of steering off the path's own curvature (1/rad^2)
+    control_rate_hz: 20.0
+    path_timeout_sec: 0.5
+    # wheelbase and max_steering_angle come from the vehicle profile when launched
+    # from falcon_bringup; these are the ADS-DV values.
+    wheelbase: 1.53
+    max_steering_angle: 0.3665

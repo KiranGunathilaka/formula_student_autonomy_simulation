@@ -1,0 +1,10 @@
+# The first ADS-DV runs (PhysX, CARLA construction cones; Falcon map, lidar_test_track,
+# one lap each).  The main runs now use carla_adsdv_chrono.txt; these need the content
+# build from before the FS-AI cones to reproduce exactly.
+# Build the car first (sim/carla_vehicle/build_vehicle.sh), then start the server in
+# game mode: scripts/dev/carla_server.sh editor Low
+# <run name> <timeout s> [carla.launch.py args]
+n1_adsdv_static_ekf6 2400 car:=adsdv physics:=physx sim_dt:=0.005 track:=lidar_test_track scenery:=static localization:=slam
+n2_adsdv_dynamic_ekf6 2400 car:=adsdv physics:=physx sim_dt:=0.005 track:=lidar_test_track scenery:=dynamic localization:=slam
+n3_adsdv_static_eskf 2400 car:=adsdv physics:=physx sim_dt:=0.005 track:=lidar_test_track scenery:=static localization:=eskf
+n4_adsdv_dynamic_eskf 2400 car:=adsdv physics:=physx sim_dt:=0.005 track:=lidar_test_track scenery:=dynamic localization:=eskf

@@ -1,0 +1,5 @@
+# b3 and its repeat r3 (see carla_adsdv_profile.txt).
+b3_end_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true end_speed:=-1
+b3_end_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true end_speed:=-1
+r3_end_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true end_speed:=-1
+r3_end_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc laps:=1 target_speed:=30.0 max_lateral_accel:=5.0 max_decel:=8.0 cell_diagonals:=true drive_limits:=true end_speed:=-1

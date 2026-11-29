@@ -19,6 +19,7 @@ setup(
     entry_points={
         'console_scripts': [
             'vehicle_sensors_sim = falcon_sim_sensors.vehicle_sensors_node:main',
+            'scenery_mover = falcon_sim_sensors.scenery_mover_node:main',
         ],
     },
 )

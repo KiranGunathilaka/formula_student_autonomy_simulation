@@ -1,0 +1,16 @@
+{
+  // The ADS-DV motor as in the specification: 55.7 N m up to the 5 kW limit at
+  // 857 rpm, then constant power to 4000 rpm.
+  "Name":     "ADS-DV motor",
+  "Type":     "Engine",
+  "Template": "EngineSimpleMap",
+
+  "Maximal Engine Speed RPM": 4000,
+  "Map Full Throttle": [
+    [-10, 55.7], [0, 55.7], [857, 55.7], [1000, 47.7], [1500, 31.8], [2000, 23.9],
+    [2500, 19.1], [3000, 15.9], [3500, 13.6], [4000, 11.9], [4100, 0.0]
+  ],
+  "Map Zero Throttle": [
+    [-10, 0.0], [10, 0.0], [1000, -0.5], [4000, -2.0]
+  ]
+}

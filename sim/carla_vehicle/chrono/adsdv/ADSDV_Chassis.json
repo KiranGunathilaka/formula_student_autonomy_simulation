@@ -1,0 +1,29 @@
+{
+  // 300 kg in all; the four corners (spindle, upright, arms, wheel, tyre) hold about
+  // 48 kg of it.  45 % of the weight on the front axle.
+  "Name":     "ADS-DV chassis",
+  "Type":     "Chassis",
+  "Template": "RigidChassis",
+
+  "Components":
+  [
+   {
+     "Centroidal Frame":    {
+                              "Location":    [-0.077, 0, 0.30],
+                              "Orientation": [1, 0, 0, 0]
+                            },
+     "Mass":                252,
+     "Moments of Inertia":  [22.0, 95.0, 105.0],
+     "Products of Inertia": [0, 0, 0],
+     "Void":                false
+   }
+  ],
+
+  "Driver Position":
+  {
+    "Location":     [-0.2, 0, 0.6],
+    "Orientation":  [1, 0, 0, 0]
+  },
+
+  "Rear Connector Location": [-1.4, 0, 0.2]
+}

@@ -97,11 +97,25 @@ def _lidar_xml(lidar, mount, sensor_type, points_topic):
     return '<robot xmlns:xacro="http://www.ros.org/wiki/xacro">' + ''.join(parts) + '</robot>'
 
 
+def _config_with_accel(path, max_accel, max_decel):
+    """A copy of an EUFS vehicle config with its acceleration input range replaced."""
+    import tempfile
+    import yaml
+    with open(path) as f:
+        cfg = yaml.safe_load(f)
+    cfg.setdefault('input_ranges', {})['acceleration'] = {'max': float(max_accel),
+                                                          'min': -float(max_decel)}
+    fd, out = tempfile.mkstemp(prefix='falcon_vehicle_', suffix='.yaml')
+    with os.fdopen(fd, 'w') as f:
+        yaml.safe_dump(cfg, f, sort_keys=False)
+    return out
+
+
 def build(vehicle, lidar, *, simulate_perception=True, lidar_enabled=True,
           camera_enabled=True, teleop_camera=False, sensor_type='gpu_ray',
           vehicle_model='DynamicBicycle', command_mode='velocity', publish_tf=True,
           sim_cone_range=20.0, sim_cone_fov_deg=180.0, points_topic='/lidar/points',
-          truth_frame='base_footprint'):
+          truth_frame='base_footprint', accel_limits=None, sim_colour_range=15.0):
     """Return the URDF as a string.
 
     vehicle, lidar: dicts from config.load_vehicle / config.load_lidar.
@@ -112,6 +126,10 @@ def build(vehicle, lidar, *, simulate_perception=True, lidar_enabled=True,
     truth_frame: child frame of the simulator's true-pose TF (map -> truth_frame).
     base_footprint when the stack uses the true pose; another name (base_footprint_gt)
     when the stack's localisation publishes map -> odom -> base_footprint itself.
+    sim_colour_range: the simulated /cones carry their colour up to this range (the
+    EUFS "camera"); beyond it, out to sim_cone_range, they come uncoloured (its "lidar").
+    accel_limits: (max_accel, max_decel) in m/s^2 for the vehicle model, which clamps
+    its acceleration input to them; None keeps the EUFS robot config's own range.
     """
     racecar = get_package_share_directory('eufs_racecar')
     models = get_package_share_directory('eufs_models')
@@ -120,8 +138,11 @@ def build(vehicle, lidar, *, simulate_perception=True, lidar_enabled=True,
     s = vehicle['sensors']
     cam = vehicle.get('camera', {})
 
+    config_file = os.path.join(racecar, 'robots', vehicle['eufs_robot'], 'configDry.yaml')
+    if accel_limits is not None:
+        config_file = _config_with_accel(config_file, *accel_limits)
     mappings = {
-        'config_file': os.path.join(racecar, 'robots', vehicle['eufs_robot'], 'configDry.yaml'),
+        'config_file': config_file,
         'noise_config': os.path.join(models, 'config', 'noise.yaml'),
         'recolor_config': os.path.join(plugins, 'config', 'cone_recolor.yaml'),
         'vehicle_model': vehicle_model,
@@ -136,7 +157,7 @@ def build(vehicle, lidar, *, simulate_perception=True, lidar_enabled=True,
         'sim_lidar_fov': f'{math.radians(sim_cone_fov_deg):.4f}',
         'sim_lidar_range': str(sim_cone_range),
         'sim_camera_fov': f"{math.radians(float(cam.get('hfov_deg', 110))):.4f}",
-        'sim_camera_range': '15.0',
+        'sim_camera_range': str(sim_colour_range),
         'camera_enabled': str(camera_enabled).lower(),
         'camera_xyz': _xyz(s['camera']),
         'camera_rpy': _rpy(s['camera']),

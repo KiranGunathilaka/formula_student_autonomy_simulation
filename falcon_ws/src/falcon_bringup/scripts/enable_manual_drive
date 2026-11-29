@@ -2,7 +2,9 @@
 """Call /ros_can/set_mission with AMI_MANUAL until it succeeds, then exit.
 
 This replaces the RQt Mission Control "Drive" button so the autonomy stack
-can start without a Qt GUI.
+can start without a Qt GUI.  With `hold_s` > 0 it first waits until the
+simulation clock reaches that time, so the car stands still at the start (as a
+real car waits in AS Ready) and the estimators can learn the IMU biases.
 """
 import rclpy
 from rclpy.node import Node
@@ -14,9 +16,13 @@ class EnableManualDrive(Node):
     def __init__(self):
         super().__init__('enable_manual_drive')
         self._client = self.create_client(SetCanState, '/ros_can/set_mission')
-        self._timer = self.create_timer(2.0, self._try_enable)
+        self._hold = float(self.declare_parameter('hold_s', 0.0).value)
+        self._timer = self.create_timer(0.5 if self._hold > 0 else 2.0, self._try_enable)
 
     def _try_enable(self):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now < self._hold:
+            return
         if not self._client.wait_for_service(timeout_sec=0.5):
             self.get_logger().info('Waiting for /ros_can/set_mission …')
             return

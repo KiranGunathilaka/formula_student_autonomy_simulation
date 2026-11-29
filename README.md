@@ -36,6 +36,10 @@ ros2 launch falcon_bringup sim.launch.py cones:=perception      # full stack: YO
 ```
 More below in "Run the simulation".
 
+**Working on the state estimator** (ESKF, lidar odometry, CARLA runs, offline replay,
+batch runs): see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The ADS-DV as a CARLA
+vehicle: [sim/carla_vehicle/README.md](sim/carla_vehicle/README.md).
+
 ## Local Build & Setup
 
 From the repository root (source it, don't run):

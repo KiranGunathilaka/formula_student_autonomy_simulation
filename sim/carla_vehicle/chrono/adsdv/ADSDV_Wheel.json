@@ -1,0 +1,8 @@
+{
+  "Name":     "ADS-DV wheel (10 in rim)",
+  "Type":     "Wheel",
+  "Template": "Wheel",
+
+  "Mass":    4.0,
+  "Inertia": [0.03, 0.05, 0.03]
+}

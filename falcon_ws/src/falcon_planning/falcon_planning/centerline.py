@@ -23,7 +23,9 @@ The planner now:
   2. Triangulates them (Delaunay).  Only an edge joining a left cone to a right cone
      can be crossed by the centreline; its midpoint is a waypoint.  Two same-colour
      rows belonging to different parts of the track only form same-colour edges, so
-     they are a wall the path cannot pass, however close they are.
+     they are a wall the path cannot pass, however close they are.  A left-right edge
+     longer than ``max_track_width_m`` is crossed only when it is the diagonal of one
+     corridor cell (``max_diagonal_m``), as on a straight with cones 5 m apart.
   3. Walks from the car through adjacent triangles, edge midpoint to edge midpoint,
      always taking the crossable edge with the smallest turn.
   4. If that walk is short (one side not seen: a hairpin's inside, a missed cone,
@@ -57,6 +59,11 @@ DEFAULTS = {
     # keeps left-right gaps under 5.9 m; above ~6.5 m an edge can span two parts of
     # the track (e.g. the waist of `peanut`).
     'max_track_width_m': 6.0,
+    # A longer left-right edge is crossed only as the diagonal of one corridor cell
+    # (see delaunay_walk).  0 turns this off: then the walk stopped at the first cone
+    # pair of every straight with 5 m spacing, the planned path shrank to 3-4 m once
+    # per cone pair, and the MPC (which plans to stop at the path end) held 4.2 m/s.
+    'max_diagonal_m': 7.5,
     'max_path_length_m': 25.0,     # stop chaining after this boundary length
     'merge_radius_m': 0.8,         # midpoints closer than this are averaged
     'resample_step_m': 0.5,        # output spacing
@@ -335,23 +342,42 @@ def delaunay_walk(pts, side, p, prev_path=None):
     if len(tris) == 0:
         return np.zeros((0, 2))
     lo_w, hi_w = p['min_track_width_m'], p['max_track_width_m']
-
-    def crossable(a, b):
-        if side[a] == side[b]:
-            return False
-        w = float(np.hypot(*(pts[a] - pts[b])))
-        return lo_w <= w <= hi_w
+    diag_max, spacing = p['max_diagonal_m'], p['max_cone_spacing_m']
 
     edge_tris = {}
-    tri_cross = []
     for ti, (a, b, c) in enumerate(tris):
-        ce = []
         for e in ((a, b), (b, c), (c, a)):
-            k = (min(e), max(e))
-            edge_tris.setdefault(k, []).append(ti)
-            if crossable(*k):
-                ce.append(k)
-        tri_cross.append(ce)
+            edge_tris.setdefault((min(e), max(e)), []).append(ti)
+
+    def dist(a, b):
+        return float(np.hypot(*(pts[a] - pts[b])))
+
+    def rung(a, b):
+        return side[a] != side[b] and lo_w <= dist(a, b) <= hi_w
+
+    def diagonal(a, b):
+        """A left-right edge across one cell of the corridor, longer than the widest
+        track: on a straight with cones 5 m apart on a 3.5 m track it is 6.1 m.  In
+        each of its triangles the third cone must continue one boundary (at most
+        `max_cone_spacing_m` from its neighbour), form a rung with the other end, and
+        that other end must sit a track width from the boundary."""
+        w = dist(a, b)
+        if side[a] == side[b] or not hi_w < w <= diag_max:
+            return False
+        for t in edge_tris[(min(a, b), max(a, b))]:
+            c = next(v for v in tris[t] if v != a and v != b)
+            same, other = (b, a) if side[c] == side[b] else (a, b)
+            if dist(c, same) > spacing or not rung(c, other):
+                return False
+            if not lo_w <= _closest_on_polyline(pts[other], pts[[same, c]])[1] <= hi_w:
+                return False
+        return True
+
+    def crossable(a, b):
+        return rung(a, b) or diagonal(a, b)
+
+    tri_cross = [[k for k in ((min(a, b), max(a, b)), (min(b, c), max(b, c)), (min(c, a), max(c, a)))
+                  if crossable(*k)] for a, b, c in tris]
 
     def mid(k):
         return 0.5 * (pts[k[0]] + pts[k[1]])

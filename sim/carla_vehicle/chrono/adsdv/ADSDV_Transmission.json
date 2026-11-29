@@ -1,0 +1,12 @@
+{
+  // One gear: the 3.5:1 belt (Chrono gives the ratio as output over input speed).
+  "Name":     "ADS-DV belt",
+  "Type":     "Transmission",
+  "Template": "AutomaticTransmissionSimpleMap",
+
+  "Gear Box": {
+    "Reverse Gear Ratio":   -0.2857,
+    "Forward Gear Ratios":  [0.2857],
+    "Shift Points Map RPM": [ [ 100, 4000 ] ]
+  }
+}

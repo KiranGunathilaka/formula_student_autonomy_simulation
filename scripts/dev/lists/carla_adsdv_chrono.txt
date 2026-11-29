@@ -1,0 +1,12 @@
+# The main ADS-DV runs on Chrono dynamics with the FS-AI cones (Falcon map,
+# lidar_test_track, one lap each).  p1-p4: pure pursuit at 3 m/s, as every other main
+# run; p5-p6: the MPC at 6 m/s.
+# Build the car and the cones first (sim/carla_vehicle/build_vehicle.sh), then start the
+# server in game mode: scripts/dev/carla_server.sh editor Low
+# <run name> <timeout s> [carla.launch.py args]
+p1_adsdv_static_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam
+p2_adsdv_dynamic_ekf6 1500 car:=adsdv track:=lidar_test_track scenery:=dynamic localization:=slam
+p3_adsdv_static_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf
+p4_adsdv_dynamic_eskf 1500 car:=adsdv track:=lidar_test_track scenery:=dynamic localization:=eskf
+p5_adsdv_mpc6_static_ekf6 1200 car:=adsdv track:=lidar_test_track scenery:=static localization:=slam controller:=mpc target_speed:=6.0 max_lateral_accel:=4.0
+p6_adsdv_mpc6_static_eskf 1200 car:=adsdv track:=lidar_test_track scenery:=static localization:=eskf controller:=mpc target_speed:=6.0 max_lateral_accel:=4.0

@@ -1,0 +1,51 @@
+{
+  // The ADS-DV for CARLA's Chrono physics (vehicle.enable_chrono_physics).
+  // Reference frame: on the ground, half way between the axles, x forward, z up, as
+  // the origin of the CARLA actor (sim/carla_vehicle).  Specification: wheelbase
+  // 1.530 m, track 1.200 m, rear-wheel drive through an open differential.
+  // Adapted from the sedan templates in Project Chrono's data (BSD-3-Clause).
+  "Name": "ADS-DV",
+  "Type": "Vehicle",
+  "Template": "WheeledVehicle",
+
+  "Chassis": {
+    "Input File": "adsdv/ADSDV_Chassis.json"
+  },
+
+  "Axles": [
+    {
+      "Suspension Input File": "adsdv/ADSDV_DoubleWishbone_Front.json",
+      "Suspension Location": [ 0.765, 0, 0 ],
+      "Steering Index": 0,
+      "Left Wheel Input File": "adsdv/ADSDV_Wheel.json",
+      "Right Wheel Input File": "adsdv/ADSDV_Wheel.json",
+      "Left Brake Input File": "adsdv/ADSDV_BrakeShafts_Front.json",
+      "Right Brake Input File": "adsdv/ADSDV_BrakeShafts_Front.json"
+    },
+    {
+      "Suspension Input File": "adsdv/ADSDV_DoubleWishbone_Rear.json",
+      "Suspension Location": [ -0.765, 0, 0 ],
+      "Left Wheel Input File": "adsdv/ADSDV_Wheel.json",
+      "Right Wheel Input File": "adsdv/ADSDV_Wheel.json",
+      "Left Brake Input File": "adsdv/ADSDV_BrakeShafts_Rear.json",
+      "Right Brake Input File": "adsdv/ADSDV_BrakeShafts_Rear.json"
+    }
+  ],
+
+  "Steering Subsystems": [
+    {
+      "Input File": "adsdv/ADSDV_RackPinion.json",
+      "Location": [ 0.695, 0, 0.20 ],
+      "Orientation": [ 1, 0, 0, 0 ]
+    }
+  ],
+
+  "Wheelbase": 1.530,
+  "Minimum Turning Radius": 4.0,
+  "Maximum Steering Angle (deg)": 21.0,
+
+  "Driveline": {
+    "Input File": "adsdv/ADSDV_Driveline2WD.json",
+    "Suspension Indexes": [ 1 ]
+  }
+}

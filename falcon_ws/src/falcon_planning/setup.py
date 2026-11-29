@@ -20,5 +20,5 @@ setup(
     maintainer_email='falcone@gmail.com',
     description='Path planning and control for Falcon autonomy stack',
     license='MIT',
-    scripts=['scripts/path_planner_node', 'scripts/pure_pursuit_node'],
+    scripts=['scripts/path_planner_node', 'scripts/pure_pursuit_node', 'scripts/mpc_node'],
 )

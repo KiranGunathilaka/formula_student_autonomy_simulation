@@ -3,6 +3,7 @@
 import math
 
 import rclpy
+import tf2_ros
 from rclpy.node import Node
 from rclpy.time import Time
 
@@ -12,6 +13,17 @@ from eufs_msgs.msg import ConeArrayWithCovariance, ConeWithCovariance
 class ConeFuser(Node):
     def __init__(self):
         super().__init__("cone_fuser")
+
+        # Motion compensation: the camera and the lidar see the cones at different times
+        # (camera 15 Hz, lidar 10 Hz), and at 10 m/s the car moves 1 m in 0.1 s, more than
+        # the 0.6 m match distance.  The camera cones are therefore moved from the car's
+        # pose at the camera stamp to its pose at the lidar stamp (TF through the odometry
+        # frame) before matching, and the fused cones carry the lidar stamp.
+        self.motion_compensation = bool(self.declare_parameter('motion_compensation', True).value)
+        self.fixed_frame = str(self.declare_parameter('fixed_frame', 'odom').value)
+        self.base_frame = str(self.declare_parameter('base_frame', 'base_footprint').value)
+        self.tf_buffer = tf2_ros.Buffer()
+        self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
 
         self.latest_camera_cones = None
         self.latest_lidar_cones = None
@@ -138,12 +150,20 @@ class ConeFuser(Node):
         lidar_candidates = list(lidar_msg.unknown_color_cones) if not lidar_stale else []
         used_lidar: set[int] = set()
 
+        buckets = [camera_msg.blue_cones, camera_msg.yellow_cones, camera_msg.orange_cones,
+                   camera_msg.big_orange_cones, camera_msg.unknown_color_cones]
+        if not lidar_stale and self.motion_compensation and camera_stamp != lidar_stamp:
+            moved = self._to_lidar_time(buckets, camera_stamp, lidar_stamp)
+            if moved is not None:
+                buckets = moved
+                fused_msg.header.stamp = lidar_msg.header.stamp
+
         # Fuse each camera color bucket; color is preserved from camera side
-        self.fuse_bucket(camera_msg.blue_cones,       lidar_candidates, used_lidar, fused_msg.blue_cones)
-        self.fuse_bucket(camera_msg.yellow_cones,     lidar_candidates, used_lidar, fused_msg.yellow_cones)
-        self.fuse_bucket(camera_msg.orange_cones,     lidar_candidates, used_lidar, fused_msg.orange_cones)
-        self.fuse_bucket(camera_msg.big_orange_cones, lidar_candidates, used_lidar, fused_msg.big_orange_cones)
-        self.fuse_bucket(camera_msg.unknown_color_cones, lidar_candidates, used_lidar, fused_msg.unknown_color_cones)
+        self.fuse_bucket(buckets[0], lidar_candidates, used_lidar, fused_msg.blue_cones)
+        self.fuse_bucket(buckets[1], lidar_candidates, used_lidar, fused_msg.yellow_cones)
+        self.fuse_bucket(buckets[2], lidar_candidates, used_lidar, fused_msg.orange_cones)
+        self.fuse_bucket(buckets[3], lidar_candidates, used_lidar, fused_msg.big_orange_cones)
+        self.fuse_bucket(buckets[4], lidar_candidates, used_lidar, fused_msg.unknown_color_cones)
 
         # -------------------------------------------------------------------
         # FIX: Add unmatched LiDAR cones to the fused output.
@@ -175,6 +195,31 @@ class ConeFuser(Node):
     # -----------------------------------------------------------------------
     # Helpers
     # -----------------------------------------------------------------------
+
+    def _to_lidar_time(self, buckets, camera_stamp, lidar_stamp):
+        """The camera cones of `buckets` (base_footprint at camera_stamp) in base_footprint
+        at lidar_stamp, or None if TF has no odometry for both stamps."""
+        try:
+            tf = self.tf_buffer.lookup_transform_full(
+                self.base_frame, lidar_stamp, self.base_frame, camera_stamp, self.fixed_frame)
+        except (tf2_ros.LookupException, tf2_ros.ConnectivityException,
+                tf2_ros.ExtrapolationException) as e:
+            self.get_logger().warn(f'No motion compensation ({e})', throttle_duration_sec=5.0)
+            return None
+        q, p = tf.transform.rotation, tf.transform.translation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        c, s = math.cos(yaw), math.sin(yaw)
+        out = []
+        for bucket in buckets:
+            moved = []
+            for cone in bucket:
+                m = ConeWithCovariance()
+                m.point.x = float(p.x + c * cone.point.x - s * cone.point.y)
+                m.point.y = float(p.y + s * cone.point.x + c * cone.point.y)
+                m.covariance = list(cone.covariance)
+                moved.append(m)
+            out.append(moved)
+        return out
 
     def _passthrough_lidar_only(
         self,
